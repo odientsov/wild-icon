@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>THE WILD ICON</title>
+<style>
+  @font-face {
+    font-family: 'Westhorn';
+    src: url('fonts/Westhorn-Regular.ttf') format('truetype');
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a120b url('bg/wood.jpg') center/cover;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    font-family: Verdana, Geneva, sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  canvas {
+    border: 4px solid #3a2a1a;
+    cursor: none;
+    box-shadow: 0 0 30px rgba(0,0,0,0.7);
+    background: #1a120b;
+    max-width: 96vw;
+    max-height: 90vh;
+  }
+#ui {
+  position: absolute;
+  top: 15px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: Verdana, Geneva, sans-serif;
+  font-weight: bold;
+  font-size: 20px;
+  text-shadow: 2px 2px 4px #000;
+  z-index: 10;
+  pointer-events: none;
+  text-align: center;
+  white-space: nowrap;
+}
+  #ui span { color: #ffcc00; }
+  #lose, #startMenu {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    z-index: 20;
+  }
+  #startMenu {
+    width: 960px;
+    height: 540px;
+    background: url('bg/cover.png') center/cover no-repeat;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    padding-bottom: 60px;
+    border: 4px solid #3a2a1a;
+    box-shadow: 0 0 30px rgba(0,0,0,0.7);
+  }
+  #startBtn {
+    background: #d4af37 url('bg/gold.jpg') center/cover;
+    color: #1a120b;
+    font-family: Verdana, Geneva, sans-serif;
+    font-weight: bold;
+    font-size: 30px;
+    padding: 14px 50px;
+    border: 3px solid #8b6914;
+    border-radius: 0;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.3);
+    letter-spacing: 1px;
+    text-shadow: 0 1px 0 rgba(255,255,255,0.4);
+  }
+  #startBtn:hover { filter: brightness(1.1); }
+  #lose {
+    background: #8b0000 url('bg/paper_red.jpg') center/cover;
+    color: #fff;
+    font-family: 'Westhorn', serif;
+    font-size: 52px;
+    padding: 32px 50px 28px;
+    border-radius: 10px;
+    display: none;
+    box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+    letter-spacing: 2px;
+    border: 3px solid #5a0000;
+    min-width: 520px;
+  }
+  #lose .btn {
+    background: #cc0000;
+    color: #fff;
+    margin-top: 18px;
+    font-family: Verdana, Geneva, sans-serif;
+    font-weight: bold;
+    font-size: 22px;
+    padding: 12px 36px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    letter-spacing: 1px;
+  }
+  #lose .btn:hover { background: #e60000; }
+  #redOverlay {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    background: rgba(180, 0, 0, 0);
+    pointer-events: none;
+    z-index: 15;
+    transition: background 1.2s ease;
+  }
+  #redOverlay.active { background: rgba(180, 0, 0, 0.55); }
+  #flash {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    pointer-events: none;
+    z-index: 12;
+    opacity: 0;
+    transition: opacity 0.15s ease-out;
+  }
+</style>
+</head>
+<body>
+<div id="ui">Убитых: <span id="score">0</span> | Живых: <span id="alive">0</span></div>
+<div id="redOverlay"></div>
+<div id="flash"></div>
+<div id="startMenu">
+  <button id="startBtn">СТАРТ</button>
+</div>
+<div id="lose">
+  ДИКИЙ АЙКОН ПОБЕДИЛ
+  <br>
+  <button class="btn" id="restartBtn">ЗАНОВО</button>
+</div>
+<canvas id="c" width="960" height="540"></canvas>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const scoreEl = document.getElementById('score');
+const aliveEl = document.getElementById('alive');
+const loseEl = document.getElementById('lose');
+const startMenu = document.getElementById('startMenu');
+const redOverlay = document.getElementById('redOverlay');
+const flashEl = document.getElementById('flash');
+const startBtn = document.getElementById('startBtn');
+const restartBtn = document.getElementById('restartBtn');
+
+let score = 0;
+let time = 0;
+let spawnTimer = 0;
+let spawnInterval = 55;
+let gameOver = false;
+let started = false;
+const MAX_ALIVE = 16;
+let dayNight = 0;
+let bonusTimer = 0;
+let silverTimer = 0;
+let itemTimer = 0;
+let donkeyTimer = 0;
+
+let timeScale = 1;
+let slowTimer = 0;
+let speedTimer = 0;
+
+let mouseX = 0, mouseY = 0;
+let hitFlash = null;
+
+const sprites = [new Image(), new Image(), new Image(), new Image()];
+sprites[0].src = 'sprites_png/1.png';
+sprites[1].src = 'sprites_png/2.png';
+sprites[2].src = 'sprites_png/3.png';
+sprites[3].src = 'sprites_png/4.png';
+
+const itemImgs = {
+  slow: new Image(),
+  bomb: new Image(),
+  speed: new Image()
+};
+itemImgs.slow.src = 'sprites_png/slowbottle.png';
+itemImgs.bomb.src = 'sprites_png/bomb.png';
+itemImgs.speed.src = 'sprites_png/speedbottle.png';
+
+const donkeyImg = new Image();
+donkeyImg.src = 'sprites_png/donkey.png';
+
+const logo = new Image();
+logo.src = 'bg/logo.png';
+
+const dayBackgrounds = [];
+const dayPaths = [
+  'bg/sky_ground.png',
+  'bg/ground_1.jpg',
+  'bg/ground_2.jpg',
+  'bg/ground_3.jpg',
+  'bg/ground_4.jpg',
+  'bg/ground_5.jpg'
+];
+dayPaths.forEach(p => {
+  const img = new Image();
+  img.src = p;
+  dayBackgrounds.push(img);
+});
+let currentDayBg = dayBackgrounds[0];
+
+const bgNight = new Image();
+bgNight.src = 'bg/night_ground.png';
+
+const cacti = [
+  { img: new Image(), x: 50, y: 270, scale: 0.42, phase: 0 },
+  { img: new Image(), x: 760, y: 290, scale: 0.34, phase: 1.6 },
+  { img: new Image(), x: 380, y: 300, scale: 0.28, phase: 3.1 }
+];
+cacti[0].img.src = 'bg/cactus1.png';
+cacti[1].img.src = 'bg/cactus2.png';
+cacti[2].img.src = 'bg/cactus1.png';
+
+const shots = [
+  new Audio('sound/shot1.wav'),
+  new Audio('sound/shot2.wav'),
+  new Audio('sound/shot3.wav')
+];
+shots.forEach(a => a.volume = 0.55);
+
+const bottle1 = new Audio('sound/bottle1.wav');
+const bottle2 = new Audio('sound/bottle2.wav');
+const explosion = new Audio('sound/explosion.wav');
+const goldSound = new Audio('sound/gold.wav');
+const donkeySound = new Audio('sound/donkey.wav');
+bottle1.volume = 0.7;
+bottle2.volume = 0.7;
+explosion.volume = 0.8;
+goldSound.volume = 0.65;
+donkeySound.volume = 0.75;
+
+const music = new Audio('sound/western_melody.wav');
+music.loop = true;
+music.volume = 0.3;
+
+let enemies = [];
+let bonus = null;
+let silver = null;
+let bonusTexts = [];
+let items = [];
+let donkeys = [];
+
+function pickRandomDayBg() {
+  const ready = dayBackgrounds.filter(img => img.complete && img.naturalWidth);
+  if (ready.length === 0) return dayBackgrounds[0];
+  return ready[Math.floor(Math.random() * ready.length)];
+}
+
+function spawnEnemy() {
+  if (gameOver || !started) return;
+  const idx = Math.floor(Math.random() * 4);
+  const w = 120 + Math.random() * 50;
+  const h = w * 1.45;
+  enemies.push({
+    x: Math.random() * (canvas.width - w - 50) + 25,
+    y: Math.random() * (canvas.height - h - 90) + 30,
+    w, h,
+    baseW: w,
+    baseH: h,
+    vx: (Math.random() - 0.5) * 4.2,
+    vy: (Math.random() - 0.5) * 3.1,
+    sprite: idx,
+    hit: false,
+    scale: 1,
+    hitTimer: 0,
+    fade: 0
+  });
+}
+
+function spawnItem() {
+  if (gameOver || !started || items.length >= 2) return;
+  const types = ['slow', 'bomb', 'speed'];
+  const type = types[Math.floor(Math.random() * types.length)];
+  const size = type === 'bomb' ? 70 : 64;
+  items.push({
+    type,
+    x: Math.random() * (canvas.width - 180) + 90,
+    y: Math.random() * (canvas.height - 180) + 70,
+    vx: (Math.random() - 0.5) * 2.2,
+    vy: (Math.random() - 0.5) * 1.6,
+    size,
+    life: 500,
+    fade: 0
+  });
+}
+
+function spawnDonkey() {
+  if (gameOver || !started || donkeys.length >= 1) return;
+  const fromLeft = Math.random() < 0.5;
+  const w = 180;
+  const h = 110;
+  donkeys.push({
+    x: fromLeft ? -w : canvas.width,
+    y: canvas.height - h - 40 + Math.random() * 30,
+    w, h,
+    vx: fromLeft ? 1.4 : -1.4,
+    fade: 0
+  });
+}
+
+function spawnBonus() {
+  if (bonus || gameOver || !started) return;
+  bonus = {
+    x: Math.random() * (canvas.width - 200) + 100,
+    y: Math.random() * (canvas.height - 200) + 80,
+    size: 90,
+    rot: 0,
+    life: 420,
+    type: 'gold'
+  };
+}
+
+function spawnSilver() {
+  if (silver || gameOver || !started) return;
+  silver = {
+    x: Math.random() * (canvas.width - 160) + 80,
+    y: Math.random() * (canvas.height - 160) + 60,
+    size: 62,
+    rot: 0,
+    life: 380,
+    type: 'silver'
+  };
+}
+
+function flash(color) {
+  flashEl.style.background = color;
+  flashEl.style.opacity = '0.45';
+  setTimeout(() => { flashEl.style.opacity = '0'; }, 120);
+}
+
+function resetGame() {
+  score = 0;
+  time = 0;
+  spawnTimer = 0;
+  spawnInterval = 55;
+  gameOver = false;
+  dayNight = 0;
+  bonusTimer = 0;
+  silverTimer = 0;
+  itemTimer = 0;
+  donkeyTimer = 0;
+  timeScale = 1;
+  slowTimer = 0;
+  speedTimer = 0;
+  enemies = [];
+  bonus = null;
+  silver = null;
+  items = [];
+  donkeys = [];
+  bonusTexts = [];
+  hitFlash = null;
+  currentDayBg = pickRandomDayBg();
+  scoreEl.textContent = '0';
+  aliveEl.textContent = '0';
+  loseEl.style.display = 'none';
+  redOverlay.classList.remove('active');
+  for (let i = 0; i < 3; i++) spawnEnemy();
+  if (music.paused) music.play().catch(() => {});
+}
+
+function update() {
+  if (!started || gameOver) return;
+  time += 0.016 * timeScale;
+
+  if (slowTimer > 0) {
+    slowTimer--;
+    timeScale = 0.45;
+    if (slowTimer <= 0) timeScale = speedTimer > 0 ? 1.8 : 1;
+  }
+  if (speedTimer > 0) {
+    speedTimer--;
+    if (slowTimer <= 0) timeScale = 1.8;
+    if (speedTimer <= 0 && slowTimer <= 0) timeScale = 1;
+  }
+
+  if (hitFlash) {
+    hitFlash.life--;
+    if (hitFlash.life <= 0) hitFlash = null;
+  }
+
+  if (time > 40 && dayNight < 1) {
+    dayNight = Math.min(1, dayNight + 0.004);
+  }
+
+  itemTimer++;
+  if (itemTimer > 320 + Math.random() * 180) {
+    spawnItem();
+    itemTimer = 0;
+  }
+
+  donkeyTimer++;
+  if (donkeyTimer > 480 + Math.random() * 300) {
+    spawnDonkey();
+    donkeyTimer = 0;
+  }
+
+  items.forEach(it => {
+    it.x += it.vx * timeScale;
+    it.y += it.vy * timeScale;
+    if (it.x < 20 || it.x > canvas.width - 20) it.vx *= -1;
+    if (it.y < 20 || it.y > canvas.height - 40) it.vy *= -1;
+    it.life--;
+    if (it.fade < 1) it.fade = Math.min(1, it.fade + 0.18);
+  });
+  items = items.filter(it => it.life > 0);
+
+  donkeys.forEach(d => {
+    d.x += d.vx * timeScale;
+    if (d.fade < 1) d.fade = Math.min(1, d.fade + 0.12);
+  });
+  donkeys = donkeys.filter(d => d.x > -d.w - 20 && d.x < canvas.width + 20);
+
+  bonusTimer++;
+  if (bonusTimer > 420 + Math.random() * 220) {
+    spawnBonus();
+    bonusTimer = 0;
+  }
+  silverTimer++;
+  if (silverTimer > 280 + Math.random() * 180) {
+    spawnSilver();
+    silverTimer = 0;
+  }
+
+  if (bonus) {
+    bonus.rot += 0.025;
+    bonus.life--;
+    if (bonus.life <= 0) bonus = null;
+  }
+  if (silver) {
+    silver.rot += 0.03;
+    silver.life--;
+    if (silver.life <= 0) silver = null;
+  }
+
+  bonusTexts.forEach(t => {
+    t.y -= 0.8;
+    t.life--;
+  });
+  bonusTexts = bonusTexts.filter(t => t.life > 0);
+
+  spawnTimer++;
+  if (spawnTimer >= spawnInterval / timeScale) {
+    spawnEnemy();
+    spawnTimer = 0;
+    if (spawnInterval > 22) spawnInterval -= 1.2;
+  }
+
+  enemies.forEach(e => {
+    if (e.fade < 1) e.fade = Math.min(1, e.fade + 0.22);
+    if (e.hit) {
+      e.hitTimer++;
+      e.scale = 1 + (e.hitTimer / 8) * 0.28;
+      return;
+    }
+    e.x += e.vx * timeScale;
+    e.y += e.vy * timeScale;
+    if (e.x < 8 || e.x + e.w > canvas.width - 8) e.vx *= -1;
+    if (e.y < 15 || e.y + e.h > canvas.height - 35) e.vy *= -1;
+  });
+
+  enemies = enemies.filter(e => !(e.hit && e.hitTimer > 8));
+
+  const alive = enemies.filter(e => !e.hit).length;
+  aliveEl.textContent = alive;
+
+  if (alive >= MAX_ALIVE) {
+    gameOver = true;
+    loseEl.style.display = 'block';
+    redOverlay.classList.add('active');
+    music.pause();
+  }
+}
+
+function drawCrosshair() {
+  const size = 18;
+  const gap = 6;
+  ctx.save();
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = 2;
+  ctx.shadowColor = '#000';
+  ctx.shadowBlur = 4;
+  ctx.beginPath();
+  ctx.arc(mouseX, mouseY, 14, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(mouseX - size, mouseY);
+  ctx.lineTo(mouseX - gap, mouseY);
+  ctx.moveTo(mouseX + gap, mouseY);
+  ctx.lineTo(mouseX + size, mouseY);
+  ctx.moveTo(mouseX, mouseY - size);
+  ctx.lineTo(mouseX, mouseY - gap);
+  ctx.moveTo(mouseX, mouseY + gap);
+  ctx.lineTo(mouseX, mouseY + size);
+  ctx.stroke();
+  ctx.fillStyle = '#ff3333';
+  ctx.beginPath();
+  ctx.arc(mouseX, mouseY, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawHitFlash() {
+  if (!hitFlash) return;
+  const alpha = Math.min(0.35, hitFlash.life / 12);
+  const r = 28 + (18 - hitFlash.life) * 1.2;
+  const g = ctx.createRadialGradient(hitFlash.x, hitFlash.y, 0, hitFlash.x, hitFlash.y, r);
+  g.addColorStop(0, `rgba(255, 60, 60, ${alpha})`);
+  g.addColorStop(1, 'rgba(255, 60, 60, 0)');
+  ctx.save();
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(hitFlash.x, hitFlash.y, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawZoomedBg(img, alpha) {
+  if (!img || !img.complete || !img.naturalWidth || alpha <= 0) return;
+  // зум всегда > 1, чтобы перекрывать края
+  const zoom = 1.06 + Math.sin(time * 0.07) * 0.025;
+  const w = canvas.width * zoom;
+  const h = canvas.height * zoom;
+  const x = (canvas.width - w) / 2;
+  const y = (canvas.height - h) / 2;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.drawImage(img, x, y, w, h);
+  ctx.restore();
+}
+
+function drawCube(b) {
+  if (!b) return;
+  const s = b.size;
+  const scaleX = Math.abs(Math.cos(b.rot));
+  const depth = 0.35 + scaleX * 0.65;
+  const isGold = b.type === 'gold';
+  ctx.save();
+  ctx.translate(b.x, b.y);
+  ctx.scale(depth, 1);
+  ctx.shadowColor = isGold ? '#ffd700' : '#c0c0c0';
+  ctx.shadowBlur = isGold ? 25 : 18;
+  ctx.fillStyle = isGold ? '#d4af37' : '#b0b0b0';
+  ctx.fillRect(-s/2, -s/2, s, s);
+  if (logo.complete && logo.naturalWidth) {
+    ctx.drawImage(logo, -s/2 + 5, -s/2 + 5, s - 10, s - 10);
+  }
+  ctx.strokeStyle = isGold ? '#fff3b0' : '#e8e8e8';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(-s/2, -s/2, s, s);
+  ctx.restore();
+}
+
+function draw() {
+  // заливка, чтобы не было просветов по краям
+  ctx.fillStyle = '#1a120b';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  drawZoomedBg(currentDayBg, 1 - dayNight);
+  drawZoomedBg(bgNight, dayNight);
+
+  cacti.forEach(c => {
+    if (!c.img.complete || !c.img.naturalWidth) return;
+    const sway = Math.sin(time * 1.3 + c.phase) * 0.04;
+    const w = c.img.width * c.scale;
+    const h = c.img.height * c.scale;
+    ctx.save();
+    ctx.translate(c.x + w / 2, c.y + h);
+    ctx.rotate(sway);
+    ctx.drawImage(c.img, -w / 2, -h, w, h);
+    ctx.restore();
+  });
+
+  donkeys.forEach(d => {
+    if (!donkeyImg.complete || !donkeyImg.naturalWidth) return;
+    ctx.save();
+    ctx.globalAlpha = d.fade;
+    if (d.vx < 0) {
+      ctx.translate(d.x + d.w, d.y);
+      ctx.scale(-1, 1);
+      ctx.drawImage(donkeyImg, 0, 0, d.w, d.h);
+    } else {
+      ctx.drawImage(donkeyImg, d.x, d.y, d.w, d.h);
+    }
+    ctx.restore();
+  });
+
+  enemies.forEach(e => {
+    const img = sprites[e.sprite];
+    const drawW = e.baseW * e.scale;
+    const drawH = e.baseH * e.scale;
+    const drawX = e.x - (drawW - e.baseW) / 2;
+    const drawY = e.y - (drawH - e.baseH) / 2;
+    ctx.save();
+    ctx.globalAlpha = e.fade;
+    if (img.complete && img.naturalWidth) {
+      ctx.drawImage(img, drawX, drawY, drawW, drawH);
+    } else {
+      ctx.fillStyle = '#8B4513';
+      ctx.fillRect(drawX, drawY, drawW, drawH);
+    }
+    ctx.restore();
+  });
+
+  items.forEach(it => {
+    const img = itemImgs[it.type];
+    if (img && img.complete && img.naturalWidth) {
+      ctx.save();
+      ctx.globalAlpha = it.fade;
+      ctx.drawImage(img, it.x - it.size/2, it.y - it.size/2, it.size, it.size);
+      ctx.restore();
+    }
+  });
+
+  drawCube(bonus);
+  drawCube(silver);
+
+  bonusTexts.forEach(t => {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, t.life / 40);
+    ctx.font = 'bold 22px Verdana, Geneva, sans-serif';
+    ctx.fillStyle = t.color;
+    ctx.fillText(t.text, t.x, t.y);
+    ctx.restore();
+  });
+
+  drawHitFlash();
+
+  if (started && !gameOver) drawCrosshair();
+}
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  mouseX = (e.clientX - rect.left) * (canvas.width / rect.width);
+  mouseY = (e.clientY - rect.top) * (canvas.height / rect.height);
+});
+
+canvas.addEventListener('click', e => {
+  if (!started || gameOver) return;
+  const rect = canvas.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (canvas.width / rect.width);
+  const my = (e.clientY - rect.top) * (canvas.height / rect.height);
+
+  for (let i = donkeys.length - 1; i >= 0; i--) {
+    const d = donkeys[i];
+    if (mx > d.x && mx < d.x + d.w && my > d.y && my < d.y + d.h) {
+      score = Math.max(0, score - 300);
+      scoreEl.textContent = score;
+      bonusTexts.push({ x: d.x, y: d.y - 10, life: 70, text: 'ОСЛОВ УБИВАТЬ НЕЛЬЗЯ (-300)', color: '#ff6666' });
+      donkeySound.currentTime = 0;
+      donkeySound.play().catch(() => {});
+      donkeys.splice(i, 1);
+      return;
+    }
+  }
+
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (Math.abs(mx - it.x) < it.size/2 && Math.abs(my - it.y) < it.size/2) {
+      if (it.type === 'slow') {
+        slowTimer = 300;
+        timeScale = 0.45;
+        flash('rgba(255, 200, 50, 0.5)');
+        bonusTexts.push({ x: it.x - 30, y: it.y - 20, life: 50, text: 'SLOW', color: '#ffcc44' });
+        bottle1.currentTime = 0;
+        bottle1.play().catch(() => {});
+      } else if (it.type === 'bomb') {
+        enemies.forEach(en => { en.hit = true; en.hitTimer = 0; });
+        score += enemies.filter(en => en.hit).length;
+        scoreEl.textContent = score;
+        flash('rgba(255, 40, 40, 0.55)');
+        explosion.currentTime = 0;
+        explosion.play().catch(() => {});
+      } else if (it.type === 'speed') {
+        speedTimer = 180;
+        if (slowTimer <= 0) timeScale = 1.8;
+        flash('rgba(50, 180, 255, 0.45)');
+        bonusTexts.push({ x: it.x - 36, y: it.y - 20, life: 50, text: 'SPEED', color: '#66ccff' });
+        bottle2.currentTime = 0;
+        bottle2.play().catch(() => {});
+      }
+      items.splice(i, 1);
+      return;
+    }
+  }
+
+  if (bonus) {
+    const dx = mx - bonus.x;
+    const dy = my - bonus.y;
+    if (Math.abs(dx) < bonus.size/2 && Math.abs(dy) < bonus.size/2) {
+      score += 100;
+      scoreEl.textContent = score;
+      bonusTexts.push({ x: bonus.x - 28, y: bonus.y - 18, life: 55, text: '+100', color: '#ffd700' });
+      bonus = null;
+      goldSound.currentTime = 0;
+      goldSound.play().catch(() => {});
+      return;
+    }
+  }
+
+  if (silver) {
+    const dx = mx - silver.x;
+    const dy = my - silver.y;
+    if (Math.abs(dx) < silver.size/2 && Math.abs(dy) < silver.size/2) {
+      score += 50;
+      scoreEl.textContent = score;
+      bonusTexts.push({ x: silver.x - 24, y: silver.y - 14, life: 50, text: '+50', color: '#e0e0e0' });
+      silver = null;
+      goldSound.currentTime = 0;
+      goldSound.play().catch(() => {});
+      return;
+    }
+  }
+
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const en = enemies[i];
+    if (en.hit) continue;
+    if (mx > en.x && mx < en.x + en.w && my > en.y && my < en.y + en.h) {
+      en.hit = true;
+      score++;
+      scoreEl.textContent = score;
+      hitFlash = { x: mx, y: my, life: 14 };
+      const s = shots[Math.floor(Math.random() * shots.length)];
+      s.currentTime = 0;
+      s.play().catch(() => {});
+      break;
+    }
+  }
+});
+
+startBtn.addEventListener('click', () => {
+  started = true;
+  startMenu.style.display = 'none';
+  resetGame();
+});
+
+restartBtn.addEventListener('click', () => {
+  resetGame();
+});
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
